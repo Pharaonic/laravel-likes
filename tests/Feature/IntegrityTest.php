@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Pharaonic\Laravel\Likes\Tests\Feature;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Database\QueryException;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Carbon;
@@ -115,6 +116,33 @@ class IntegrityTest extends TestCase
         $this->expectException(QueryException::class);
 
         $user->like(Post::create());
+    }
+
+    public function test_a_value_naming_the_pair_index_does_not_disguise_another_violation(): void
+    {
+        // The error message also holds the statement's bindings: a morph type
+        // (or key) quoting the pair index must not pass for the pair's own refusal.
+        Relation::morphMap(["x' for key 'likes_unique_pair'" => User::class, 'post' => Post::class]);
+
+        Schema::table('likes', function (Blueprint $table) {
+            $table->unique(['liker_type', 'liker_id'], 'likes_one_per_liker');
+        });
+
+        $user = User::create();
+        $this->assertTrue($user->like(Post::create()));
+
+        DB::beginTransaction();
+
+        try {
+            $user->like(Post::create());
+            $this->fail('Another unique index was reported as "already liked".');
+        } catch (QueryException $exception) {
+            $this->assertStringContainsString('likes_unique_pair', $exception->getMessage());
+        } finally {
+            DB::rollBack();
+        }
+
+        $this->assertSame(1, Like::query()->count());
     }
 
     public function test_other_database_errors_are_not_swallowed(): void

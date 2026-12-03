@@ -156,26 +156,26 @@ final class LikeManager
 
     /**
      * Whether the database refused a row because of a unique index.
+     *
+     * Decided from the SQLSTATE and the driver's error code, never from the
+     * exception message, which also holds the statement's bindings: a key or
+     * type a user sent could otherwise make another error look like this one.
      */
     public static function isUniqueViolation(QueryException $exception): bool
     {
-        $errorInfo = is_array($exception->errorInfo) ? $exception->errorInfo : [];
-        $sqlState = isset($errorInfo[0]) && is_string($errorInfo[0]) ? $errorInfo[0] : (string) $exception->getCode();
-        $driverCode = $errorInfo[1] ?? null;
+        [$sqlState, $driverCode, $driverMessage] = self::driverError($exception);
 
-        // PostgreSQL: unique_violation.
-        if ($sqlState === '23505') {
-            return true;
-        }
-
-        // MySQL and MariaDB: ER_DUP_ENTRY, ER_DUP_ENTRY_WITH_KEY_NAME.
-        // SQL Server: duplicate key in a unique index or constraint.
-        if (in_array($driverCode, [1062, 1586, 2601, 2627], true)) {
-            return true;
-        }
-
-        // SQLite reports every constraint failure as code 19.
-        return str_contains($exception->getMessage(), 'UNIQUE constraint failed');
+        return match ($sqlState) {
+            // PostgreSQL: unique_violation.
+            '23505' => true,
+            // MySQL and MariaDB: ER_DUP_ENTRY, ER_DUP_ENTRY_WITH_KEY_NAME.
+            // SQL Server: duplicate key in a unique index or constraint.
+            // SQLite: SQLITE_CONSTRAINT (19, or SQLITE_CONSTRAINT_UNIQUE 2067 with
+            // extended codes), which covers every constraint, so its own text decides.
+            '23000' => in_array($driverCode, [1062, 1586, 2601, 2627], true)
+                || (in_array($driverCode, [19, 2067], true) && str_starts_with($driverMessage, 'UNIQUE constraint failed: ')),
+            default => false,
+        };
     }
 
     /**
@@ -193,19 +193,62 @@ final class LikeManager
     }
 
     /**
-     * Whether the unique index the database names in the error is the pair's
-     * own ({table}_unique_pair). MySQL, MariaDB, PostgreSQL and SQL Server name
-     * the index; SQLite lists the columns instead, which never matters here,
-     * because SQLite writes one transaction at a time.
+     * Whether the unique index that refused the row is the pair's own
+     * ({table}_unique_pair), read from the driver's error text where the
+     * database places the index name, never from the values it quotes.
+     *
+     * MySQL and MariaDB end the text with the key name; PostgreSQL names the
+     * constraint on its first line, before the DETAIL line that quotes the
+     * values; SQL Server names it before "The duplicate key value is". SQLite
+     * lists columns instead, which never matters here, because it writes one
+     * transaction at a time; nor does a server whose messages are translated:
+     * both fall back to a locking read.
      */
     public static function isPairViolation(QueryException $exception, string $table): bool
     {
-        $index = $table.'_unique_pair';
-        $message = $exception->getMessage();
+        if (! self::isUniqueViolation($exception)) {
+            return false;
+        }
 
-        return str_contains($message, "'".$index."'")
-            || str_contains($message, '.'.$index."'")
-            || str_contains($message, '"'.$index.'"');
+        [$sqlState, $driverCode, $driverMessage] = self::driverError($exception);
+        $index = preg_quote($table.'_unique_pair', '/');
+
+        if (in_array($driverCode, [1062, 1586], true)) {
+            return preg_match("/ for key '(?:[^'.]+\\.)?".$index."'\\z/", $driverMessage) === 1;
+        }
+
+        if ($sqlState === '23505') {
+            return preg_match('/\\AERROR:\\s+duplicate key value violates unique constraint "'.$index.'"(?:\\R|\\z)/', $driverMessage) === 1;
+        }
+
+        if (in_array($driverCode, [2601, 2627], true)) {
+            return preg_match("/\\A(?:\\[[^\\]]*\\])*(?:Violation of UNIQUE KEY constraint '".$index."'\\.|Cannot insert duplicate key row in object '[^']*' with unique index '".$index."'\\.)/", $driverMessage) === 1;
+        }
+
+        return false;
+    }
+
+    /**
+     * The SQLSTATE, the driver's error code and the driver's own error text,
+     * without the statement and bindings Laravel appends to the message.
+     *
+     * @return array{0: string, 1: int|string|null, 2: string}
+     */
+    private static function driverError(QueryException $exception): array
+    {
+        $errorInfo = is_array($exception->errorInfo) ? $exception->errorInfo : [];
+        $sqlState = isset($errorInfo[0]) && is_string($errorInfo[0]) ? $errorInfo[0] : (string) $exception->getCode();
+        $driverCode = isset($errorInfo[1]) && (is_int($errorInfo[1]) || is_string($errorInfo[1])) ? $errorInfo[1] : null;
+
+        if (isset($errorInfo[2]) && is_string($errorInfo[2])) {
+            return [$sqlState, $driverCode, $errorInfo[2]];
+        }
+
+        // No errorInfo: the driver's message, without PDO's "SQLSTATE[...]: ...: code " prefix.
+        $previous = $exception->getPrevious();
+        $message = $previous instanceof \PDOException ? $previous->getMessage() : '';
+
+        return [$sqlState, $driverCode, (string) preg_replace('/\\ASQLSTATE\\[\\w+\\]: [^:]*: (?:\\d+ )?/', '', $message)];
     }
 
     /**
