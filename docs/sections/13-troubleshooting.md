@@ -28,6 +28,14 @@ A query compares a model key with the string `likeable_id` column directly, for 
 
 The models were deleted with a query (`Post::where(...)->delete()`), which skips model events, or `cleanup_on_delete` is false. See [Deletes and Soft Deletes](#deletion-and-soft-deletes) for the manual cleanup.
 
+### `Record has changed since last read` on MariaDB
+
+MariaDB 11.6 and later refuse to change a row that another request committed after your transaction's snapshot (error 1020), and roll the transaction back. `toggleLike()` inside a transaction can meet it when another request liked the same pair at the same moment. Run the transaction again, as for a deadlock (see [Integrity and Concurrency](#integrity-and-concurrency)), or call `like()` or `unlike()` with the state the user wants.
+
+### A listener doesn't run inside my transaction
+
+`LikeCreated` and `LikeRemoved` wait for the outermost transaction to commit, and are dropped when it rolls back. Do the work that has to roll back with the like inside the transaction itself. See [Events](#events).
+
 ### Likes are missing after adding a morph map
 
 Rows stored before the map hold class names, and the package now looks for the alias. Update those rows deliberately, type by type, for example `UPDATE likes SET likeable_type = 'post' WHERE likeable_type = 'App\\Post';`.
