@@ -1,9 +1,12 @@
 <?php
 
+declare(strict_types=1);
+
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
 use Pharaonic\Laravel\Likes\Models\Like;
+use Pharaonic\Laravel\Likes\Support\LikeManager;
 
 /**
  * One row per liker and likeable pair. The ids are strings, so integer,
@@ -14,22 +17,16 @@ class CreatePharaonicLikesTable extends Migration
 {
     /**
      * Run the migrations.
-     *
-     * @return void
      */
-    public function up()
+    public function up(): void
     {
         $name = (new Like)->getTable();
 
         if (Schema::hasTable($name)) {
-            throw new RuntimeException(sprintf(
-                'The [%s] table already exists, so pharaonic/laravel-likes cannot create it. '
-                .'Set pharaonic.likes.table to another name, or move the existing table out of the way.',
-                $name
-            ));
+            throw new RuntimeException(LikeManager::message('table_exists', ['table' => $name]));
         }
 
-        Schema::create($name, function (Blueprint $table) use ($name) {
+        Schema::create($name, function (Blueprint $table) use ($name): void {
             $table->bigIncrements('id');
             $table->string('liker_type', 191);
             $table->string('liker_id', 64);
@@ -45,10 +42,8 @@ class CreatePharaonicLikesTable extends Migration
 
     /**
      * Reverse the migrations.
-     *
-     * @return void
      */
-    public function down()
+    public function down(): void
     {
         Schema::dropIfExists((new Like)->getTable());
     }
