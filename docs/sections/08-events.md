@@ -41,7 +41,39 @@ public function boot(): void
 
 ### When listeners run
 
-The events are dispatched right after the insert or delete. When you like inside a database transaction, the listeners run before that transaction commits, and a rollback afterwards does not take the event back. Make a listener that must only see committed likes a queued listener dispatched after your transaction, or call `like()` outside it.
+Outside a database transaction, the events are dispatched right after the insert or delete. Inside one, they wait until the outermost transaction on the likes connection commits, so a listener only ever sees likes that were committed:
+
+```php
+DB::transaction(function () use ($user, $post) {
+    $user->like($post);      // LikeCreated waits
+
+    $post->publish();
+});                          // LikeCreated is dispatched here
+```
+
+When the transaction rolls back, the events of the likes it created or removed are dropped. A nested transaction (a savepoint) that rolls back drops only its own events; one that commits keeps them waiting for the outermost commit.
+
+### Turning events off
+
+Set `events` to false in `config/pharaonic/likes.php` to never dispatch them.
+
+To create or remove likes without events for one piece of work, such as an import, wrap it in `Like::withoutLikeEvents()`. It returns what the callback returns:
+
+```php
+use Pharaonic\Laravel\Likes\Models\Like;
+
+$imported = Like::withoutLikeEvents(function () use ($rows) {
+    foreach ($rows as $row) {
+        User::find($row['user'])->like(Post::find($row['post']));
+    }
+
+    return count($rows);
+});
+```
+
+- Scopes nest, and the previous state comes back when the callback throws.
+- The decision is taken when the like is created or removed: a like created inside the scope stays silent even when its transaction commits after the scope ended.
+- Only `LikeCreated` and `LikeRemoved` are affected. Laravel's own events, the `Like` model's Eloquent events and other packages' events still fire.
 
 ### Model events
 
