@@ -38,13 +38,23 @@ The migration stops with an error when a `likes` table already exists, for examp
 
 ### Publish Configuration
 
-Publish the configuration only when you need another table name or want to turn off cleanup on delete:
+Publish the configuration only when you need another table name or want to turn off the events or the cleanup on delete:
 
 ```bash title="Terminal" no-line-numbers
 php artisan vendor:publish --tag=likes-config
 ```
 
 The file is published to `config/pharaonic/likes.php`.
+
+### Publish Translations
+
+The package's messages come in English and Arabic and follow the application's locale. Publish them only to change their wording or add a language:
+
+```bash title="Terminal" no-line-numbers
+php artisan vendor:publish --tag=likes-translations
+```
+
+The files are published to `resources/lang/vendor/likes`, where your copies override the package's, key by key.
 
 :::success Installation Complete
 You're all set! Add `CanLike` and `HasLikes` to your models, as [Basic Usage](#basic-usage) shows.
