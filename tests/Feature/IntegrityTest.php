@@ -1,6 +1,9 @@
 <?php
 
+declare(strict_types=1);
+
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Database\QueryException;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Carbon;
@@ -37,31 +40,90 @@ test('a like written by another connection is reported as already liked', functi
     Event::assertNotDispatched(LikeCreated::class);
 });
 
-test('a like committed during the callers transaction is found, not thrown', function () {
+/**
+ * Skip on SQLite, which lets one connection write at a time.
+ */
+function skipLikesOnSqlite(): void
+{
     if (DB::connection()->getDriverName() === 'sqlite') {
-        $this->markTestSkipped('SQLite lets one connection write at a time.');
+        test()->markTestSkipped('SQLite lets one connection write at a time.');
     }
+}
+
+function likesOnMariaDb(): bool
+{
+    $version = DB::connection()->getPdo()->getAttribute(PDO::ATTR_SERVER_VERSION);
+
+    return is_string($version) && str_contains($version, 'MariaDB');
+}
+
+/**
+ * Commit the pair's like from a second connection, as another request would.
+ */
+function likeFromAnotherConnection(User $user, Post $post): void
+{
+    config()->set('database.connections.other', config('database.connections.testing'));
+
+    DB::connection('other')->table('likes')->insert([
+        'liker_type' => User::class,
+        'liker_id' => (string) $user->getKey(),
+        'likeable_type' => Post::class,
+        'likeable_id' => (string) $post->getKey(),
+        'created_at' => Carbon::now(),
+        'updated_at' => Carbon::now(),
+    ]);
+}
+
+test('a like committed during the callers transaction is found, not thrown', function () {
+    skipLikesOnSqlite();
 
     $user = User::create();
     $post = Post::create();
-    $this->app['config']->set('database.connections.other', $this->app['config']->get('database.connections.testing'));
 
     DB::transaction(function () use ($user, $post) {
-        // MySQL (REPEATABLE READ) takes the transaction's snapshot at its first read.
+        // MySQL and MariaDB (REPEATABLE READ) take the transaction's snapshot at its first read.
         $this->assertFalse($user->hasLiked($post));
+        likeFromAnotherConnection($user, $post);
 
-        DB::connection('other')->table('likes')->insert([
-            'liker_type' => User::class,
-            'liker_id' => (string) $user->getKey(),
-            'likeable_type' => Post::class,
-            'likeable_id' => (string) $post->getKey(),
-            'created_at' => Carbon::now(),
-            'updated_at' => Carbon::now(),
-        ]);
-
+        // MariaDB 11.6+ rolled the whole transaction back here (error 1020) when it
+        // took a locking read through the liker index to find the committed like.
         $this->assertFalse($user->like($post));
-        $this->assertFalse($user->toggleLike($post));
+        $this->assertFalse($post->likeBy($user));
+        $this->assertSame(1, Post::query()->count());
     });
+    DB::disconnect('other');
+
+    $this->assertTrue($user->hasLiked($post));
+    $this->assertSame(1, Like::query()->count());
+});
+
+test('toggling a like committed during the callers transaction', function () {
+    skipLikesOnSqlite();
+
+    $user = User::create();
+    $post = Post::create();
+
+    try {
+        DB::transaction(function () use ($user, $post) {
+            $this->assertFalse($user->hasLiked($post));
+            likeFromAnotherConnection($user, $post);
+
+            // toggleLike() has to delete that like, so it needs its row.
+            $this->assertFalse($user->toggleLike($post));
+        });
+    } catch (QueryException $exception) {
+        // MariaDB 11.6+ (innodb_snapshot_isolation) refuses to change a row
+        // committed after the transaction's snapshot: error 1020, and the
+        // transaction is rolled back, as with a deadlock. Run it again.
+        $this->assertTrue(likesOnMariaDb(), $exception->getMessage());
+        $this->assertStringContainsString('1020', $exception->getMessage());
+        DB::disconnect('other');
+
+        $this->assertTrue($user->hasLiked($post));
+
+        return;
+    }
+
     DB::disconnect('other');
 
     $this->assertFalse($user->hasLiked($post));
@@ -79,6 +141,32 @@ test('a violation of another unique index is not swallowed', function () {
     $this->expectException(QueryException::class);
 
     $user->like(Post::create());
+});
+
+test('a value naming the pair index does not disguise another violation', function () {
+    // The error message also holds the statement's bindings: a morph type
+    // (or key) quoting the pair index must not pass for the pair's own refusal.
+    Relation::morphMap(["x' for key 'likes_unique_pair'" => User::class, 'post' => Post::class]);
+
+    Schema::table('likes', function (Blueprint $table) {
+        $table->unique(['liker_type', 'liker_id'], 'likes_one_per_liker');
+    });
+
+    $user = User::create();
+    $this->assertTrue($user->like(Post::create()));
+
+    DB::beginTransaction();
+
+    try {
+        $user->like(Post::create());
+        $this->fail('Another unique index was reported as "already liked".');
+    } catch (QueryException $exception) {
+        $this->assertStringContainsString('likes_unique_pair', $exception->getMessage());
+    } finally {
+        DB::rollBack();
+    }
+
+    $this->assertSame(1, Like::query()->count());
 });
 
 test('other database errors are not swallowed', function () {
