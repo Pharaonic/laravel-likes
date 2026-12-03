@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Pharaonic\Laravel\Likes\Concerns;
 
 use Illuminate\Database\Eloquent\Builder;
@@ -17,7 +19,7 @@ trait HasLikes
      */
     public static function bootHasLikes(): void
     {
-        static::deleted(function (Model $model) {
+        static::deleted(function (Model $model): void {
             LikeManager::cleanUp($model, 'likeable');
         });
     }
@@ -59,7 +61,7 @@ trait HasLikes
      */
     public function scopeWhereLikedBy(Builder $query, Model $liker): void
     {
-        $query->whereHas('likes', function (Builder $likes) use ($liker) {
+        $query->whereHas('likes', function (Builder $likes) use ($liker): void {
             LikeManager::constrain($likes, 'liker', $liker);
         });
     }
