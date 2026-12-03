@@ -2,6 +2,28 @@
 
 All notable changes to this project are documented here.
 
+## 8.1.0 - Unreleased
+
+### Added
+
+- `pharaonic.likes.events` setting (default `true`) and `Like::withoutLikeEvents()` to dispatch `LikeCreated` and `LikeRemoved` never, or not for one callback. Scopes nest, restore the previous state when the callback throws, and a change made inside one stays silent when its transaction commits later.
+- English and Arabic translations of the package's exception messages, under the `likes` namespace, published with the `likes-translations` and `pharaonic-translations` tags (and `laravel-likes`, `pharaonic`).
+
+### Changed
+
+- `LikeCreated` and `LikeRemoved` are dispatched once the outermost database transaction commits, and dropped when it rolls back. Outside a transaction they are still dispatched right after the write.
+- The package's exception messages follow the application's locale. The English text is unchanged.
+- `illuminate/config`, `illuminate/container`, `illuminate/events` and `illuminate/translation` are required explicitly; they were already used through the framework.
+
+### Fixed
+
+- Inside a transaction on MariaDB 11.6 and later, `like()` and `likeBy()` threw error 1020 (`Record has changed since last read`), and MariaDB rolled the transaction back, when another request had committed the same like after the transaction's first read. They now return false without a locking read. `toggleLike()` still needs the row and leaves that error to the caller, as with a deadlock.
+
+### Compatibility
+
+- Behavior changes from 8.0.x: listeners of `LikeCreated` and `LikeRemoved` no longer run inside the caller's transaction, and never for a rolled-back change. See the upgrade guide.
+- MariaDB 11 is tested in CI alongside SQLite, MySQL 8.4 and PostgreSQL 16.
+
 ## 8.0.2 - 2026-11-13
 
 ### Fixed
@@ -51,4 +73,4 @@ First release of the Laravel 7 line, built from 6.0.0.
 ### Compatibility
 
 - Laravel 6 on PHP 8.0.
-- Replaces the likes of `pharaonic/laravel-users`, whose methods return different values and whose table needs converting first; the upgrade guide covers both.
+- Replaces the likes of `pharaonic/laravel-users`, whose methods return different values and whose table needs converting first (the guide this release linked was removed in 6.0.1).
