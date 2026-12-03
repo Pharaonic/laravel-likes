@@ -1,7 +1,10 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Pharaonic\Laravel\Likes\Support;
 
+use Illuminate\Container\Container;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -9,6 +12,7 @@ use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Lang;
 use InvalidArgumentException;
 use Pharaonic\Laravel\Likes\Events\LikeCreated;
 use Pharaonic\Laravel\Likes\Events\LikeRemoved;
@@ -43,7 +47,7 @@ final class LikeManager
      */
     public static function like(Model $liker, Model $likeable): bool
     {
-        return self::insert($liker, $likeable)[1];
+        return self::insert($liker, $likeable, false)[1];
     }
 
     /**
@@ -64,7 +68,7 @@ final class LikeManager
      */
     public static function toggle(Model $liker, Model $likeable): bool
     {
-        [$like, $created] = self::insert($liker, $likeable);
+        [$like, $created] = self::insert($liker, $likeable, true);
 
         if ($created) {
             return true;
@@ -189,33 +193,96 @@ final class LikeManager
     }
 
     /**
+     * Whether the unique index the database names in the error is the pair's
+     * own ({table}_unique_pair). MySQL, MariaDB, PostgreSQL and SQL Server name
+     * the index; SQLite lists the columns instead, which never matters here,
+     * because SQLite writes one transaction at a time.
+     */
+    public static function isPairViolation(QueryException $exception, string $table): bool
+    {
+        $index = $table.'_unique_pair';
+        $message = $exception->getMessage();
+
+        return str_contains($message, "'".$index."'")
+            || str_contains($message, '.'.$index."'")
+            || str_contains($message, '"'.$index.'"');
+    }
+
+    /**
+     * Dispatch the event after the outermost transaction on the connection
+     * commits, or now when none is open. A rollback drops it. Whether it is
+     * dispatched at all is decided now, when the change is made.
+     */
+    private static function dispatch(ConnectionInterface $connection, object $event): void
+    {
+        if (! EventSwitch::enabled()) {
+            return;
+        }
+
+        $transactions = Container::getInstance()->make(Transactions::class);
+        assert($transactions instanceof Transactions);
+
+        $transactions->afterCommit($connection, static function () use ($event): void {
+            Event::dispatch($event);
+        });
+    }
+
+    /**
+     * A package message in the application's current locale.
+     *
+     * @param  array<string, string>  $replace
+     */
+    public static function message(string $key, array $replace = []): string
+    {
+        $message = Lang::get('likes::messages.'.$key, $replace);
+
+        return is_string($message) ? $message : $key;
+    }
+
+    /**
      * Insert the like, unless the pair already has one.
      *
+     * Without $needsRow, a refusal by the pair's own unique index is enough to
+     * report "already liked" when the row can't be read: inside a transaction,
+     * MySQL and MariaDB read from the transaction's snapshot, which misses a like
+     * another request committed since, and MariaDB 11.6+ (innodb_snapshot_isolation)
+     * rolls the whole transaction back with error 1020 when a locking read reaches
+     * that row. With $needsRow (toggleLike() has to delete it), the row is read
+     * with a locking read, and that error reaches the caller like a deadlock.
+     *
      * @return array{0: Like|null, 1: bool} the like (null when a model event
-     *                                      cancelled the insert), and whether this call created it
+     *                                      cancelled the insert, or when the pair's like exists but
+     *                                      was not read), and whether this call created it
      */
-    private static function insert(Model $liker, Model $likeable): array
+    private static function insert(Model $liker, Model $likeable, bool $needsRow): array
     {
         $pair = self::pair($liker, $likeable);
 
         for ($attempt = 1; ; $attempt++) {
             $like = new Like($pair);
             $connection = $like->getConnection();
+            $inTransaction = $connection->transactionLevel() > 0;
 
             try {
-                // Inside a transaction, a savepoint keeps a refused insert from
-                // aborting the caller's transaction (PostgreSQL aborts it otherwise).
-                $saved = $connection->transactionLevel() > 0
-                    ? $connection->transaction(function () use ($like) {
-                        return $like->save();
-                    })
-                    : $like->save();
+                $saved = self::save($like, $connection, $inTransaction);
             } catch (QueryException $exception) {
                 if (self::isUniqueViolation($exception)) {
-                    $existing = self::findPair($pair, true);
+                    $existing = self::findPair($pair);
 
                     if ($existing instanceof Like) {
                         return [$existing, false];
+                    }
+
+                    if ($inTransaction) {
+                        if (! $needsRow && self::isPairViolation($exception, $like->getTable())) {
+                            return [null, false];
+                        }
+
+                        $existing = self::findPair($pair, true);
+
+                        if ($existing instanceof Like) {
+                            return [$existing, false];
+                        }
                     }
 
                 // The like was deleted between the insert and the read: insert
@@ -236,10 +303,25 @@ final class LikeManager
                 return [null, false];
             }
 
-            Event::dispatch(new LikeCreated($like, $liker, $likeable));
+            self::dispatch($connection, new LikeCreated($like, $liker, $likeable));
 
             return [$like, true];
         }
+    }
+
+    /**
+     * Save the like. Inside a transaction, a savepoint keeps a refused insert
+     * from aborting the caller's transaction (PostgreSQL aborts it otherwise).
+     */
+    private static function save(Like $like, ConnectionInterface $connection, bool $inTransaction): bool
+    {
+        if (! $inTransaction) {
+            return $like->save();
+        }
+
+        return (bool) $connection->transaction(static function () use ($like): bool {
+            return $like->save();
+        });
     }
 
     /**
@@ -264,7 +346,7 @@ final class LikeManager
         if ($deleted) {
             $like->exists = false;
 
-            Event::dispatch(new LikeRemoved($like, $liker, $likeable));
+            self::dispatch($like->getConnection(), new LikeRemoved($like, $liker, $likeable));
         }
 
         return $deleted;
@@ -274,21 +356,21 @@ final class LikeManager
      * The pair's like, read from the write connection so a lagging replica
      * can't hide a row the statement before just wrote or kept.
      *
-     * With $refused, the unique index just refused the pair's insert. Inside a
-     * transaction, a plain read on MySQL (REPEATABLE READ) returns the snapshot
-     * the transaction started from, which misses a row another request committed
-     * since; a locking read returns it. The refused insert already holds that lock.
-     * Outside a transaction the plain read already sees it, and a locking read
-     * could deadlock with concurrent writes of the pair.
+     * With $locking, the read is a locking read (sharedLock()): inside a
+     * transaction, a plain read on MySQL and MariaDB (REPEATABLE READ) returns
+     * the snapshot the transaction started from, which misses a row another
+     * request committed since; a locking read returns it. The refused insert
+     * already holds that lock. Outside a transaction the plain read already
+     * sees it, and a locking read could deadlock with concurrent writes of the pair.
      *
      * @param  array{liker_type: string, liker_id: string, likeable_type: string, likeable_id: string}  $pair
      */
-    private static function findPair(array $pair, bool $refused = false): ?Like
+    private static function findPair(array $pair, bool $locking = false): ?Like
     {
         $query = Like::query()->where($pair);
         $query->getQuery()->useWritePdo();
 
-        if ($refused && $query->getQuery()->getConnection()->transactionLevel() > 0) {
+        if ($locking) {
             $query->sharedLock();
         }
 
@@ -335,34 +417,33 @@ final class LikeManager
     private static function endpoint(Model $model, string $side): array
     {
         if (! $model->exists) {
-            throw new InvalidArgumentException(sprintf(
-                'The %s [%s] is not saved: save it before it likes or is liked.', $side, get_class($model)
-            ));
+            throw new InvalidArgumentException(self::message('unsaved', [
+                'side' => self::message('sides.'.$side), 'model' => get_class($model),
+            ]));
         }
 
         $key = self::key($model);
 
         if ($key === null) {
-            throw new InvalidArgumentException(sprintf(
-                'The %s [%s] has no usable primary key.', $side, get_class($model)
-            ));
+            throw new InvalidArgumentException(self::message('no_key', [
+                'side' => self::message('sides.'.$side), 'model' => get_class($model),
+            ]));
         }
 
         if (mb_strlen($key) > self::KEY_LENGTH) {
-            throw new InvalidArgumentException(sprintf(
-                'The key of the %s [%s] is %d characters long; the likes table stores keys of up to %d characters.',
-                $side, get_class($model), mb_strlen($key), self::KEY_LENGTH
-            ));
+            throw new InvalidArgumentException(self::message('key_too_long', [
+                'side' => self::message('sides.'.$side), 'model' => get_class($model),
+                'length' => (string) mb_strlen($key), 'max' => (string) self::KEY_LENGTH,
+            ]));
         }
 
         $type = $model->getMorphClass();
 
         if (mb_strlen($type) > self::TYPE_LENGTH) {
-            throw new InvalidArgumentException(sprintf(
-                'The morph type of the %s [%s] is %d characters long; the likes table stores types of up to %d characters. '
-                .'Register a shorter alias with Relation::morphMap().',
-                $side, get_class($model), mb_strlen($type), self::TYPE_LENGTH
-            ));
+            throw new InvalidArgumentException(self::message('type_too_long', [
+                'side' => self::message('sides.'.$side), 'model' => get_class($model),
+                'length' => (string) mb_strlen($type), 'max' => (string) self::TYPE_LENGTH,
+            ]));
         }
 
         return [$type, $key];

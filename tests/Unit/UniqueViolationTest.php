@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Pharaonic\Laravel\Likes\Tests\Unit;
 
 use Illuminate\Database\QueryException;
@@ -70,5 +72,30 @@ class UniqueViolationTest extends TestCase
         $exception = new QueryException('insert into "likes" ...', [], $pdo);
 
         $this->assertSame($deadlock, LikeManager::isDeadlock($exception));
+    }
+
+    /**
+     * @return array<string, array{0: string, 1: bool}>
+     */
+    public function pairViolations(): array
+    {
+        return [
+            'mysql 5.7 and mariadb' => ["SQLSTATE[23000]: Integrity constraint violation: 1062 Duplicate entry 'P-1-U-1' for key 'likes_unique_pair'", true],
+            'mysql 8' => ["SQLSTATE[23000]: Integrity constraint violation: 1062 Duplicate entry 'P-1-U-1' for key 'likes.likes_unique_pair'", true],
+            'pgsql' => ['SQLSTATE[23505]: Unique violation: 7 ERROR: duplicate key value violates unique constraint "likes_unique_pair"', true],
+            'another index' => ["SQLSTATE[23000]: Integrity constraint violation: 1062 Duplicate entry 'x' for key 'likes_one_per_liker'", false],
+            'a longer index name' => ["SQLSTATE[23000]: Integrity constraint violation: 1062 Duplicate entry 'x' for key 'old_likes_unique_pair'", false],
+            'sqlite lists columns' => ['SQLSTATE[23000]: Integrity constraint violation: 19 UNIQUE constraint failed: likes.likeable_type, likes.likeable_id', false],
+        ];
+    }
+
+    /**
+     * @dataProvider pairViolations
+     */
+    public function test_only_the_pair_index_is_recognized(string $message, bool $pair): void
+    {
+        $exception = new QueryException('insert into "likes" ...', [], new PDOException($message));
+
+        $this->assertSame($pair, LikeManager::isPairViolation($exception, 'likes'));
     }
 }

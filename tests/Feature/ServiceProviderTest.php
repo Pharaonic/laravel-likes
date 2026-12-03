@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Pharaonic\Laravel\Likes\Tests\Feature;
 
 use Illuminate\Support\ServiceProvider;
@@ -16,6 +18,7 @@ class ServiceProviderTest extends TestCase
     public function test_the_configuration_defaults_are_merged(): void
     {
         $this->assertSame('likes', $this->app['config']->get('pharaonic.likes.table'));
+        $this->assertTrue($this->app['config']->get('pharaonic.likes.events'));
         $this->assertTrue($this->app['config']->get('pharaonic.likes.cleanup_on_delete'));
     }
 
@@ -49,6 +52,22 @@ class ServiceProviderTest extends TestCase
 
             $this->assertArrayHasKey($source, $published, $tag);
             $this->assertSame($this->app->databasePath('migrations'), $published[$source]);
+        }
+    }
+
+    public function test_the_translations_are_published_to_resources_lang_vendor_likes(): void
+    {
+        $source = realpath(__DIR__.'/../../resources/lang');
+
+        foreach (['pharaonic', 'laravel-likes', 'pharaonic-translations', 'likes-translations'] as $tag) {
+            $published = [];
+
+            foreach (ServiceProvider::pathsToPublish(LikesServiceProvider::class, $tag) as $from => $to) {
+                $published[realpath($from) ?: $from] = $to;
+            }
+
+            $this->assertArrayHasKey($source, $published, $tag);
+            $this->assertSame($this->app->resourcePath('lang/vendor/likes'), $published[$source]);
         }
     }
 }
