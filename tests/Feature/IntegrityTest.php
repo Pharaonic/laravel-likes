@@ -226,21 +226,23 @@ test('a model event can cancel the insert', function () {
 });
 
 /**
- * Make the first $times inserts of a like fail as MySQL's deadlock victim.
+ * Make the first $times inserts of a like fail as MySQL's deadlock victim,
+ * or with the driver error given.
+ *
+ * @param  array{0: string, 1: int, 2: string}  $errorInfo
  */
-function deadlockOnCreating(int $times): stdClass
+function deadlockOnCreating(int $times, array $errorInfo = ['40001', 1213, 'Deadlock found when trying to get lock; try restarting transaction']): stdClass
 {
     $attempts = new stdClass;
     $attempts->count = 0;
 
-    Like::creating(function () use ($attempts, $times) {
+    Like::creating(function () use ($attempts, $times, $errorInfo) {
         if (++$attempts->count > $times) {
             return;
         }
 
-        $message = 'SQLSTATE[40001]: Serialization failure: 1213 Deadlock found when trying to get lock; try restarting transaction';
-        $pdo = new PDOException($message);
-        $pdo->errorInfo = ['40001', 1213, 'Deadlock found when trying to get lock; try restarting transaction'];
+        $pdo = new PDOException('SQLSTATE['.$errorInfo[0].']: General error: '.$errorInfo[1].' '.$errorInfo[2]);
+        $pdo->errorInfo = $errorInfo;
 
         throw new QueryException('insert into `likes` ...', [], $pdo);
     });
@@ -267,8 +269,21 @@ test('a deadlock that keeps happening is thrown', function () {
     $post = Post::create();
 
     expect(fn () => $user->like($post))->toThrow(QueryException::class, 'Deadlock found')
-        ->and($attempts->count)->toBe(3)
+        ->and($attempts->count)->toBe(5)
         ->and(Like::query()->count())->toBe(0);
+});
+
+test('a snapshot conflict outside a transaction is retried', function () {
+    $attempts = deadlockOnCreating(2, ['HY000', 1020, "Record has changed since last read in table 'likes'"]);
+
+    Event::fake([LikeCreated::class]);
+    $user = User::create();
+    $post = Post::create();
+
+    expect($user->like($post))->toBeTrue()
+        ->and($attempts->count)->toBe(3)
+        ->and(Like::query()->count())->toBe(1);
+    Event::assertDispatchedTimes(LikeCreated::class, 1);
 });
 
 test('a deadlock inside a transaction is left to the caller', function () {
