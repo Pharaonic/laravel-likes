@@ -2,11 +2,16 @@
 - Laravel Package {color=blue}
 - {release.label} {color=green}
 - {package.license} License {color=purple}
+- AI Ready {color=violet}
 :::
 
 # Laravel Likes
 
 Laravel Likes lets any Eloquent model like any other. Add `CanLike` to the model that likes, such as a user, and `HasLikes` to the model that is liked, such as a post. Each like is one row in a `likes` table, and a unique index on that table keeps every liker and likeable pair to one row, even when two requests try to create it at the same moment. `like()` and `unlike()` tell you whether they changed anything, and the likes are native Eloquent relations, so counts, filters and eager loading run in SQL.
+
+:::success AI Ready
+Laravel Likes ships Laravel Boost resources: a guideline loaded in every session and a `likes-development` skill loaded when your agent works on likes. Run `php artisan boost:install` and Claude Code, Cursor, Codex, Copilot or Gemini CLI write correct like code. See [AI Ready](#ai-ready).
+:::
 
 :::features
 ### Results That Say What Changed {icon="check-circle"}
@@ -26,6 +31,9 @@ Integer, UUID and ULID models share one table, and morph map aliases are respect
 
 ### Clean Deletes {icon="shield-check"}
 Deleting a model deletes its likes, while a soft delete keeps them for a restore.
+
+### AI Ready {icon="bot"}
+Laravel Boost guideline and skill included, so php artisan boost:install teaches your coding agent the package.
 :::
 
 :::info Quick Tip
