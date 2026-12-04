@@ -2,6 +2,12 @@
 
 All notable changes to this project are documented here.
 
+## 7.2.0 - Unreleased
+
+### Changed
+
+- A deadlock or MariaDB's error 1020 outside a transaction now runs the insert or delete again up to five runs in all, one budget shared by every reason to run again, after a short jittered pause that grows with each run. It was three runs without a pause, and error 1020 was not retried. Inside a transaction these errors still reach the caller.
+
 ## 7.1.0 - 2026-12-04
 
 ### Added
