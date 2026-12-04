@@ -19,13 +19,13 @@ breadcrumbs:
 card:
   topic: database
   icon: star
-  tags: likes like unlike toggle favorites eloquent polymorphic morph users posts comments uuid ulid soft deletes events unique index
+  tags: likes like unlike toggle favorites eloquent polymorphic morph users posts comments uuid ulid soft deletes events unique index ai-ready laravel-boost
   description: "Let any Eloquent model like any other: like, unlike and toggle with results that say what changed, a unique index that keeps each pair to one row, and native relations for counts and eager loading."
 
 seo:
   title: "{package.fullName} - Polymorphic Likes for Eloquent Models"
   description: "{package.name} adds likes between any two Laravel Eloquent models: like, unlike and toggle, database-enforced uniqueness, withCount and eager loading, UUID and ULID keys."
-  keywords: laravel likes, laravel like package, eloquent likes, laravel polymorphic likes, laravel like unlike toggle, laravel likeable, laravel liker, laravel likes count, laravel favorites, laravel morph likes
+  keywords: laravel likes, laravel like package, eloquent likes, laravel polymorphic likes, laravel like unlike toggle, laravel likeable, laravel liker, laravel likes count, laravel favorites, laravel morph likes, laravel boost, ai ready
   author: Pharaonic
   images:
     - "{package.cover}"
