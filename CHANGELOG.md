@@ -2,6 +2,21 @@
 
 All notable changes to this project are documented here.
 
+## 13.2.0 - 2026-12-04
+
+### Added
+
+- Supports PHP 8.6.
+- Laravel Boost resources: a `resources/boost/guidelines/core.blade.php` guideline and a `likes-development` skill, installed into your coding agent by `php artisan boost:install`. The docs have an AI Ready section.
+
+### Changed
+
+- A deadlock or MariaDB's error 1020 outside a transaction now runs the insert or delete again up to five runs in all, one budget shared by every reason to run again, after a short jittered pause that grows with each run. It was three runs without a pause, and error 1020 was not retried. Inside a transaction these errors still reach the caller.
+
+### Fixed
+
+- In an application's tests that use `RefreshDatabase`, `LikeCreated` and `LikeRemoved` waited for the transaction it opens around each test, which never commits, so `Event::fake()` never saw them. That transaction no longer counts: the events are dispatched as if it were not there.
+
 ## 13.1.0 - 2026-12-04
 
 ### Added
