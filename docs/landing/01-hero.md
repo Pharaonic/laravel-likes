@@ -9,6 +9,8 @@ badges:
     color: purple
   - label: "{package.downloadsShort}+ downloads"
     color: blue
+  - label: AI Ready · Laravel Boost
+    color: violet
 eyebrow: "{package.name}"
 title: One like per pair,
 highlight: guaranteed by the database
@@ -27,4 +29,4 @@ labels:
   copied: Copied!
 ---
 
-Add `CanLike` to the model that likes and `HasLikes` to the model that is liked, run one migration, and write `$user->like($post)`. A unique index keeps each pair to one row, even when two requests arrive at once.
+Add `CanLike` to the model that likes and `HasLikes` to the model that is liked, run one migration, and write `$user->like($post)`. A unique index keeps each pair to one row, even when two requests arrive at once. It is AI ready: `php artisan boost:install` teaches your coding agent the whole package through Laravel Boost.
