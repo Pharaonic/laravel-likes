@@ -1,10 +1,11 @@
 ## Configuration
 
-Both settings are optional. Publish the file with `php artisan vendor:publish --tag=likes-config` to change them.
+Every setting is optional. Publish the file with `php artisan vendor:publish --tag=likes-config` to change them.
 
 ```php title="config/pharaonic/likes.php"
 return [
     'table' => 'likes',
+    'events' => true,
     'cleanup_on_delete' => true,
 ];
 ```
@@ -12,6 +13,7 @@ return [
 | Key | Default | Description |
 | --- | --- | --- |
 | `pharaonic.likes.table` | `likes` | The table the migration creates and the `Like` model uses. |
+| `pharaonic.likes.events` | `true` | Dispatch `LikeCreated` and `LikeRemoved`. See [Events](#events). |
 | `pharaonic.likes.cleanup_on_delete` | `true` | Delete a model's likes when the model is deleted. See [Deletes and Soft Deletes](#deletion-and-soft-deletes). |
 
 ### Changing the table name

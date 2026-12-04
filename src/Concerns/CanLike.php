@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Pharaonic\Laravel\Likes\Concerns;
 
 use Illuminate\Database\Eloquent\Model;
@@ -17,7 +19,7 @@ trait CanLike
      */
     public static function bootCanLike(): void
     {
-        static::deleted(function (Model $model) {
+        static::deleted(function (Model $model): void {
             LikeManager::cleanUp($model, 'liker');
         });
     }

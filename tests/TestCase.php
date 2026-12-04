@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Pharaonic\Laravel\Likes\Tests;
 
 use Illuminate\Contracts\Console\Kernel;
@@ -38,7 +40,7 @@ abstract class TestCase extends Orchestra
     }
 
     /**
-     * The test database: in-memory SQLite, unless LIKES_DB selects mysql or pgsql.
+     * The test database: in-memory SQLite, unless LIKES_DB selects mysql, mariadb or pgsql.
      *
      * @return array<string, mixed>
      */
@@ -50,10 +52,14 @@ abstract class TestCase extends Orchestra
             return is_string($value) && $value !== '' ? $value : $default;
         };
 
-        switch ($env('LIKES_DB', 'sqlite')) {
+        $database = $env('LIKES_DB', 'sqlite');
+
+        switch ($database) {
             case 'mysql':
+            case 'mariadb':
                 return [
-                    'driver' => 'mysql',
+                    // Laravel 11 connects to MariaDB through its own driver.
+                    'driver' => $database,
                     'host' => $env('LIKES_DB_HOST', '127.0.0.1'),
                     'port' => $env('LIKES_DB_PORT', '3306'),
                     'database' => $env('LIKES_DB_DATABASE', 'likes'),
