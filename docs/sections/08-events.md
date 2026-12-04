@@ -48,6 +48,36 @@ DB::transaction(function () use ($user, $post) {
 
 When the transaction rolls back, the events of the likes it created or removed are dropped. A nested transaction (a savepoint) that rolls back drops only its own events; one that commits keeps them waiting for the outermost commit.
 
+### Tests with RefreshDatabase
+
+`RefreshDatabase` runs each test inside a transaction that it opens without Laravel's transaction events and never commits. The package does not count it: the events of a test are dispatched as if it were not there, right after a change made outside the test's own transactions, and when the test's outermost `DB::transaction()` commits otherwise. So `Event::assertDispatched()` sees them.
+
+```php
+use App\Post;
+use App\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Event;
+use Pharaonic\Laravel\Likes\Events\LikeCreated;
+
+class LikeTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_a_like_dispatches_its_event(): void
+    {
+        Event::fake([LikeCreated::class]);
+        $user = factory(User::class)->create();
+        $post = factory(Post::class)->create();
+
+        $user->like($post);
+
+        Event::assertDispatched(LikeCreated::class);
+    }
+}
+```
+
+Fake only the like events, as above: `Event::fake()` without a list also takes Laravel's transaction events from a connection opened after it, so the package cannot tell its transactions apart and dispatches the like events right away, even inside a transaction that later rolls back.
+
 ### Turning events off
 
 Set `events` to false in `config/pharaonic/likes.php` to never dispatch them.
