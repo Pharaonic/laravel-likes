@@ -23,4 +23,7 @@ items:
   - icon: shield-check
     title: Clean Deletes
     text: Deleting a model deletes its likes; a soft delete keeps them, so a restored model keeps its likes.
+  - icon: bot
+    title: AI Ready
+    text: "Ships a Laravel Boost guideline and a `likes-development` skill, so `php artisan boost:install` teaches Claude Code, Cursor, Codex or Copilot the whole API."
 ---
