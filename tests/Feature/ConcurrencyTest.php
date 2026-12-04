@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 use Pharaonic\Laravel\Likes\Models\Like;
 use Pharaonic\Laravel\Likes\Tests\Fixtures\Post;
 use Pharaonic\Laravel\Likes\Tests\Fixtures\User;
@@ -8,7 +10,7 @@ use Symfony\Component\Process\Process;
 /*
  * Separate PHP processes, each with its own connection, act on one pair at
  * the same moment. On SQLite the database file serializes the writes; on
- * MySQL and PostgreSQL (LIKES_DB) they really run in parallel.
+ * MySQL, MariaDB and PostgreSQL (LIKES_DB) they really run in parallel.
  */
 
 /**
