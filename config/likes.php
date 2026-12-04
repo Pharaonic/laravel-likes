@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     /*
@@ -14,6 +16,19 @@ return [
     */
 
     'table' => 'likes',
+
+    /*
+    |--------------------------------------------------------------------------
+    | Events
+    |--------------------------------------------------------------------------
+    |
+    | Dispatch LikeCreated and LikeRemoved. Inside a database transaction they
+    | are dispatched once the outermost transaction commits, and never when it
+    | rolls back. Like::withoutLikeEvents() turns them off for one callback.
+    |
+    */
+
+    'events' => true,
 
     /*
     |--------------------------------------------------------------------------

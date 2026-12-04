@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 use Pharaonic\Laravel\Likes\Models\Like;
 use Pharaonic\Laravel\Likes\Tests\Fixtures\Post;
 use Pharaonic\Laravel\Likes\Tests\Fixtures\User;
