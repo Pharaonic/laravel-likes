@@ -1,11 +1,14 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Pharaonic\Laravel\Likes\Models;
 
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
 use Illuminate\Support\Facades\Config;
+use Pharaonic\Laravel\Likes\Support\EventSwitch;
 use Pharaonic\Laravel\Likes\Support\LikeManager;
 
 /**
@@ -47,6 +50,23 @@ class Like extends Model
         $table = Config::get('pharaonic.likes.table', 'likes');
 
         return is_string($table) && $table !== '' ? $table : 'likes';
+    }
+
+    /**
+     * Run the callback without dispatching LikeCreated or LikeRemoved for the
+     * likes it creates or removes, and return its result. Scopes nest, the
+     * previous state comes back even when the callback throws, and a change
+     * made inside the scope stays silent when its transaction commits later.
+     * Laravel's own events and the Like model's Eloquent events are not affected.
+     *
+     * @template T
+     *
+     * @param  callable(): T  $callback
+     * @return T
+     */
+    public static function withoutLikeEvents(callable $callback): mixed
+    {
+        return EventSwitch::suppress($callback);
     }
 
     /**

@@ -21,7 +21,7 @@ composer require pharaonic/laravel-likes
 php artisan migrate
 ```
 
-The service provider is registered automatically, and `migrate` creates the `likes` table. Publish the migration only to change it (`--tag=likes-migrations`), and the configuration only to rename the table or turn off cleanup on delete:
+The service provider is registered automatically, and `migrate` creates the `likes` table. Publish the migration only to change it (`--tag=likes-migrations`), the translations only to change the messages (`--tag=likes-translations`), and the configuration only to rename the table or turn off the events or the cleanup on delete:
 
 ```bash
 php artisan vendor:publish --tag=likes-config
