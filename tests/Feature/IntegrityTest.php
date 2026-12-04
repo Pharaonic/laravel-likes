@@ -232,8 +232,22 @@ class IntegrityTest extends TestCase
             $this->assertStringContainsString('Deadlock found', $exception->getMessage());
         }
 
-        $this->assertSame(3, $attempts->count);
+        $this->assertSame(5, $attempts->count);
         $this->assertSame(0, Like::query()->count());
+    }
+
+    public function test_a_snapshot_conflict_outside_a_transaction_is_retried(): void
+    {
+        $attempts = $this->deadlockOnCreating(2, ['HY000', 1020, 'Record has changed since last read in table \'likes\'']);
+
+        Event::fake([LikeCreated::class]);
+        $user = User::create();
+        $post = Post::create();
+
+        $this->assertTrue($user->like($post));
+        $this->assertSame(3, $attempts->count);
+        $this->assertSame(1, Like::query()->count());
+        Event::assertDispatchedTimes(LikeCreated::class, 1);
     }
 
     public function test_a_deadlock_inside_a_transaction_is_left_to_the_caller(): void
@@ -258,21 +272,23 @@ class IntegrityTest extends TestCase
     }
 
     /**
-     * Make the first $times inserts of a like fail as MySQL's deadlock victim.
+     * Make the first $times inserts of a like fail as MySQL's deadlock victim,
+     * or with the driver error given.
+     *
+     * @param  array{0: string, 1: int, 2: string}  $errorInfo
      */
-    private function deadlockOnCreating(int $times): \stdClass
+    private function deadlockOnCreating(int $times, array $errorInfo = ['40001', 1213, 'Deadlock found when trying to get lock; try restarting transaction']): \stdClass
     {
         $attempts = new \stdClass;
         $attempts->count = 0;
 
-        Like::creating(function () use ($attempts, $times) {
+        Like::creating(function () use ($attempts, $times, $errorInfo) {
             if (++$attempts->count > $times) {
                 return;
             }
 
-            $message = 'SQLSTATE[40001]: Serialization failure: 1213 Deadlock found when trying to get lock; try restarting transaction';
-            $pdo = new \PDOException($message);
-            $pdo->errorInfo = ['40001', 1213, 'Deadlock found when trying to get lock; try restarting transaction'];
+            $pdo = new \PDOException('SQLSTATE['.$errorInfo[0].']: General error: '.$errorInfo[1].' '.$errorInfo[2]);
+            $pdo->errorInfo = $errorInfo;
 
             throw new QueryException('insert into `likes` ...', [], $pdo);
         });
